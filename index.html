@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Poker AR</title>
+<meta name="claude:search" content="A realistic Texas Hold'em poker game played against three lifelike 3D men seated around a green felt table in a dim back room lit by a pendant lamp, with whiskey glasses and a bottle on the table. The player bets, calls, raises or folds from a bottom control bar while the opponents drink, look around and give away bluffing habits. The table can be placed in a real room with augmented reality or the phone camera. Card game, casino poker, AR tabletop game.">
+<link href="https://fonts.googleapis.com/css2?family=Limelight&family=Outfit:wght@400;500;700&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.158.0/examples/jsm/"}}</script>
+<style>
+:root{color-scheme:dark;--bg:#0b0806;--felt:#1f5a3c;--gold:#e2b552;--ink:#f3efe6;--mute:#a9b3ab;--panel:rgba(12,10,8,.84);--red:#d8443a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.4 Outfit,system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer;border:0}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#load{position:fixed;inset:0;z-index:9;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .6s}
+#load h1{font:46px/1 Limelight,serif;color:var(--gold);margin:0}
+#load .bar{width:220px;height:4px;background:#2a231c;border-radius:4px;overflow:hidden;padding:0}
+#load .bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
+#load p{color:var(--mute);margin:0;font-size:13px}
+#video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#ui{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between}
+#ui>*{pointer-events:auto}
+.top{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 12px 10px;background:linear-gradient(var(--panel),transparent)}
+.logo{font:26px/1 Limelight,serif;color:var(--gold);white-space:nowrap}
+.logo small{font:500 11px Outfit;color:var(--mute);display:block;margin-top:2px}
+.modes{margin-left:auto;display:flex;background:rgba(0,0,0,.5);border-radius:999px;padding:3px;border:1px solid rgba(226,181,82,.3)}
+.modes button{background:none;padding:7px 11px;border-radius:999px;font-size:13px;color:var(--mute);min-height:34px}
+.modes button.on{background:var(--gold);color:#1b1404;font-weight:700}
+.icon{height:38px;min-width:38px;border-radius:999px;background:rgba(0,0,0,.5);border:1px solid rgba(226,181,82,.3);font-weight:700;color:var(--gold);padding:0 10px}
+#pot{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 64px);transform:translateX(-50%);background:var(--panel);border:1px solid rgba(226,181,82,.4);padding:5px 14px;border-radius:999px;font-weight:500;pointer-events:none;white-space:nowrap}
+#pot b{color:var(--gold)}
+#pot span{color:var(--mute);font-size:12px;margin-left:6px}
+</style>
+<div id="load"><h1>Poker AR</h1><div class="bar"><i id="lbar"></i></div><p id="ltxt">Setting up the table…</p></div>
+<video id="video" playsinline muted></video>
+<canvas id="cv"></canvas>
+<div id="ui">
+  <div class="top">
+    <div class="logo">Poker AR<small>Texas Hold'em</small></div>
+    <div class="modes" role="group" aria-label="View mode">
+      <button id="m3d" class="on">3D</button>
+      <button id="mcam">Camera</button>
+      <button id="mar">AR</button>
+    </div>
+    <button class="icon" id="msize" style="display:none;font-size:12px">Mini</button>
+    <button class="icon" id="help" aria-label="How to play">?</button>
+  </div>
+  <div id="pot">Pot <b id="potv">0</b><span id="phase">Shuffling…</span></div>
+<style>
+.tag{position:fixed;transform:translate(-50%,-100%);pointer-events:none;text-align:center;white-space:nowrap;transition:opacity .3s}
+.tag .nm{display:inline-block;background:var(--panel);border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:3px 9px;font-size:12px}
+.tag .nm b{color:var(--gold);font-weight:500}
+.tag.turn .nm{border-color:var(--gold);box-shadow:0 0 0 2px rgba(226,181,82,.35)}
+.tag.out{opacity:.45}
+.tag .act{display:inline-block;margin-bottom:4px;background:var(--ink);color:#151515;font-weight:700;font-size:12px;padding:3px 9px;border-radius:8px;opacity:0;transform:translateY(4px);transition:.25s}
+.tag .act.show{opacity:1;transform:none}
+.dl{display:inline-block;width:16px;height:16px;border-radius:50%;background:#fff;color:#111;font:700 10px/16px Outfit;margin-left:4px;text-align:center}
+</style>
+  <div id="tags"></div>
+<style>
+.bar2{background:linear-gradient(transparent,var(--panel) 22%);padding:26px 12px calc(env(safe-area-inset-bottom) + 12px)}
+.me{display:flex;align-items:flex-end;gap:12px;max-width:640px;margin:0 auto 10px}
+.hand{display:flex;gap:6px}
+.card{width:52px;height:74px;border-radius:7px;background:#fbfaf6;color:#161616;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 22px/1 Outfit;box-shadow:0 4px 12px rgba(0,0,0,.5);transform:rotate(-4deg)}
+.card+.card{transform:rotate(4deg)}
+.card.r{color:#c62a22}.card i{font-style:normal;font-size:20px}
+.card.back{background:repeating-linear-gradient(45deg,#7a1a1a 0 6px,#5e1212 6px 12px);border:3px solid #fff}
+.info{flex:1}
+.info .nm{font-weight:700}
+.info .ch{color:var(--gold);font-size:20px;font-weight:700}
+.info .hn{color:var(--mute);font-size:13px}
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:640px;margin:0 auto}
+.acts button{min-height:48px;border-radius:12px;font-weight:700;font-size:15px;background:#2a2f2c}
+.acts button:disabled{opacity:.35;cursor:default}
+#bFold{background:#3a1f1d;color:#f1b7b2}
+#bCall{background:var(--felt)}
+#bRaise{background:var(--gold);color:#1b1404}
+.raise{display:none;grid-column:1/-1;align-items:center;gap:10px;background:rgba(0,0,0,.4);border-radius:12px;padding:8px 12px}
+.raise.show{display:flex}
+.raise input{flex:1;accent-color:var(--gold);height:30px}
+.raise output{min-width:64px;text-align:right;color:var(--gold);font-weight:700}
+.raise button{min-height:34px;padding:0 10px;border-radius:8px;background:#2a2f2c;font-size:12px}
+#wait{text-align:center;color:var(--mute);font-size:13px;min-height:18px;margin-top:6px}
+@media (max-height:520px) and (orientation:landscape){.bar2{display:flex;align-items:flex-end;gap:14px;padding:16px 14px calc(env(safe-area-inset-bottom) + 8px)}.me{margin:0;flex:none}.card{width:40px;height:58px;font-size:17px}.acts{flex:1;margin:0}.acts button{min-height:42px}#wait{display:none}.top{padding-top:8px}#pot{top:56px}}
+</style>
+  <div class="bar2">
+    <div class="me">
+      <div class="hand" id="myhand"><div class="card back"></div><div class="card back"></div></div>
+      <div class="info"><div class="nm">You <span id="mydl"></span></div><div class="ch" id="mychips">1000</div><div class="hn" id="myhn">&nbsp;</div></div>
+    </div>
+    <div class="acts">
+      <div class="raise" id="raiseBox">
+        <button id="rHalf">½ pot</button><button id="rPot">Pot</button>
+        <input type="range" id="rSl" min="0" max="100" step="10" aria-label="Raise amount">
+        <output id="rOut">0</output>
+      </div>
+      <button id="bFold" disabled>Fold</button>
+      <button id="bCall" disabled>Check</button>
+      <button id="bRaise" disabled>Raise</button>
+    </div>
+    <div id="wait"></div>
+  </div>
+</div>
+<style>
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:20px;z-index:5}
+.sheet.show{display:flex}
+.sheet .box{background:#15110d;border:1px solid rgba(226,181,82,.35);border-radius:18px;max-width:420px;width:100%;padding:22px;max-height:90vh;overflow:auto}
+.sheet h2{font:30px/1.05 Limelight,serif;color:var(--gold);margin:0 0 10px}
+.sheet p,.sheet li{color:#d6d9d2;font-size:14px}
+.sheet ul{padding-left:18px}
+.sheet .go{width:100%;min-height:48px;border-radius:12px;background:var(--gold);color:#1b1404;font-weight:700;margin-top:10px}
+.sheet .alt{width:100%;min-height:44px;border-radius:12px;background:#2a2f2c;margin-top:8px}
+.credit{color:#7d776c!important;font-size:11px!important;margin-top:12px}
+#toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.9);background:var(--panel);border:1px solid var(--gold);padding:12px 20px;border-radius:14px;font-weight:700;text-align:center;opacity:0;transition:.3s;pointer-events:none;z-index:4;max-width:86vw}
+#toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#toast small{display:block;color:var(--mute);font-weight:400;margin-top:3px}
+#reticleHint{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--panel);padding:8px 14px;border-radius:10px;display:none;pointer-events:none}
+</style>
+<div class="sheet" id="sheet"><div class="box">
+  <h2 id="shT">Poker AR</h2>
+  <div id="shB">
+    <p>Texas Hold'em against three regulars: the Professor, the Cowboy and the Shark. Everyone starts with 1,000 chips, blinds 10/20.</p>
+    <ul>
+      <li>You get 2 private cards. 5 shared cards come out on the table: flop (3), turn, river.</li>
+      <li>Make the best 5-card hand from your 2 cards and the 5 on the table.</li>
+      <li>Fold, check, call or raise in each round. Last one with chips wins.</li>
+      <li>Watch the men closely. Each one has a little habit when he's bluffing.</li>
+      <li>Drag to look around, pinch to zoom. AR places the table on a real surface.</li>
+    </ul>
+  </div>
+  <button class="go" id="shGo">Deal me in</button>
+  <button class="alt" id="shAlt" style="display:none">New game</button>
+  <p class="credit">Characters: Microsoft Rocketbox avatar library (MIT). Textures: three.js examples.</p>
+</div></div>
+<div id="toast"></div>
+<div id="reticleHint">Point at a table or floor, then tap to place</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { loadChar } from './chars.js';
+import envURL from './env.js';
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const rnd = (a, b) => a + Math.random() * (b - a);
+let loaded = 0; const TOTAL = 5;
+const prog = (txt) => { loaded++; $('lbar').style.width = Math.min(100, loaded / TOTAL * 100) + '%'; if (txt) $('ltxt').textContent = txt; };
+
+/* ---------- cards & hand evaluation ---------- */
+const RN = {11:'J',12:'Q',13:'K',14:'A',10:'10'};
+const rname = r => RN[r] || String(r);
+const SUITS = ['♠','♥','♦','♣'];
+const isRed = s => s === 1 || s === 2;
+function newDeck(){const d=[];for(let s=0;s<4;s++)for(let r=2;r<=14;r++)d.push({r,s});for(let i=d.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}return d}
+function straightHigh(has){for(let h=14;h>=5;h--){let ok=true;for(let k=0;k<5;k++){const r=h-k===1?14:h-k;if(!has[r]){ok=false;break}}if(ok)return h}return 0}
+function eval7(cs){
+  const cnt=new Array(15).fill(0),bySuit=[[],[],[],[]],has=new Array(15).fill(false);
+  for(const c of cs){cnt[c.r]++;bySuit[c.s].push(c.r);has[c.r]=true}
+  const enc=(cat,ks)=>{let v=cat;for(let i=0;i<5;i++)v=v*15+(ks[i]||0);return v};
+  let fs=-1;for(let s=0;s<4;s++)if(bySuit[s].length>=5)fs=s;
+  if(fs>=0){const h2=new Array(15).fill(false);bySuit[fs].forEach(r=>h2[r]=true);const sf=straightHigh(h2);if(sf)return enc(8,[sf])}
+  const quads=[],trips=[],pairs=[];
+  for(let r=14;r>=2;r--){if(cnt[r]===4)quads.push(r);else if(cnt[r]===3)trips.push(r);else if(cnt[r]===2)pairs.push(r)}
+  const kick=(ex,n)=>{const o=[];for(let r=14;r>=2&&o.length<n;r--)if(cnt[r]&&!ex.includes(r))o.push(r);return o};
+  if(quads.length)return enc(7,[quads[0],...kick([quads[0]],1)]);
+  if(trips.length&&(trips.length>1||pairs.length)){const p=trips.length>1?Math.max(trips[1],pairs[0]||0):pairs[0];return enc(6,[trips[0],p])}
+  if(fs>=0)return enc(5,bySuit[fs].sort((a,b)=>b-a).slice(0,5));
+  const st=straightHigh(has);if(st)return enc(4,[st]);
+  if(trips.length)return enc(3,[trips[0],...kick([trips[0]],2)]);
+  if(pairs.length>=2)return enc(2,[pairs[0],pairs[1],...kick([pairs[0],pairs[1]],1)]);
+  if(pairs.length)return enc(1,[pairs[0],...kick([pairs[0]],3)]);
+  return enc(0,kick([],5));
+}
+const CAT=['High card','Pair','Two pair','Three of a kind','Straight','Flush','Full house','Four of a kind','Straight flush'];
+const plural=r=>({2:'Twos',3:'Threes',4:'Fours',5:'Fives',6:'Sixes',7:'Sevens',8:'Eights',9:'Nines',10:'Tens',11:'Jacks',12:'Queens',13:'Kings',14:'Aces'})[r];
+function handName(v){const cat=Math.floor(v/759375);const k1=Math.floor(v/50625)%15;
+  if(cat===8&&k1===14)return'Royal flush';if(cat===1)return'Pair of '+plural(k1);if(cat===3)return'Three '+plural(k1);if(cat===7)return'Four '+plural(k1);if(cat===0)return rname(k1)+' high';return CAT[cat]}
+function equity(hand,board,nOpp,sims=260){
+  const used=new Set([...hand,...board].map(c=>c.r*4+c.s));
+  const rest=[];for(let s=0;s<4;s++)for(let r=2;r<=14;r++)if(!used.has(r*4+s))rest.push({r,s});
+  let score=0;const need=5-board.length;
+  for(let t=0;t<sims;t++){
+    for(let i=0;i<need+nOpp*2;i++){const j=i+(Math.random()*(rest.length-i)|0);[rest[i],rest[j]]=[rest[j],rest[i]]}
+    const b=board.concat(rest.slice(0,need));const me=eval7(hand.concat(b));let ties=0,lost=false;
+    for(let o=0;o<nOpp;o++){const v=eval7([rest[need+o*2],rest[need+o*2+1]].concat(b));if(v>me){lost=true;break}if(v===me)ties++}
+    if(!lost)score+=ties?1/(ties+1):1}
+  return score/sims}
+
+/* ---------- renderer & scene ---------- */
+const canvas=$('cv');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=0.95;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();
+const BG=new THREE.Color(0x0b0806);
+const camera=new THREE.PerspectiveCamera(55,1,0.01,60);
+const world=new THREE.Group();scene.add(world);
+const room=new THREE.Group();world.add(room);
+const texL=new THREE.TextureLoader();
+function T(url,srgb,rep){const t=texL.load(url);if(srgb)t.colorSpace=THREE.SRGBColorSpace;if(rep){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...rep)}t.anisotropy=8;return t}
+function mesh(g,m,p,parent=world,shadow=true){const x=new THREE.Mesh(g,m);if(p)x.position.set(...p);x.castShadow=shadow;x.receiveShadow=true;parent.add(x);return x}
+
+/* procedural textures */
+function noiseCanvas(n,fn){const c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');const im=x.createImageData(n,n);
+  for(let i=0;i<n*n;i++){const [r,g,b]=fn(i%n,(i/n)|0);im.data[i*4]=r;im.data[i*4+1]=g;im.data[i*4+2]=b;im.data[i*4+3]=255}x.putImageData(im,0,0);return c}
+function normalFrom(n,h,str){return noiseCanvas(n,(x,y)=>{const a=h[y*n+x],bx=h[y*n+(x+1)%n],by=h[((y+1)%n)*n+x];const dx=(a-bx)*str,dy=(a-by)*str;const l=Math.hypot(dx,dy,1);return[(dx/l*.5+.5)*255,(dy/l*.5+.5)*255,(1/l*.5+.5)*255]})}
+function heightNoise(n,scale){const h=new Float32Array(n*n);for(let i=0;i<n*n;i++)h[i]=Math.random();
+  for(let p=0;p<scale;p++){const o=new Float32Array(n*n);for(let y=0;y<n;y++)for(let x=0;x<n;x++){let s=0;for(let k=-1;k<=1;k++)for(let j=-1;j<=1;j++)s+=h[((y+k+n)%n)*n+(x+j+n)%n];o[y*n+x]=s/9}h.set(o)}return h}
+const CT=(c,srgb,rep)=>{const t=new THREE.CanvasTexture(c);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(rep)t.repeat.set(rep,rep);t.anisotropy=8;return t};
+const feltH=heightNoise(256,1);
+const feltMap=CT(noiseCanvas(256,(x,y)=>{const v=feltH[y*256+x];return[10+v*10,52+v*18,32+v*12]}),true,14);
+const feltNorm=CT(normalFrom(256,feltH,2.2),false,14);
+const leatherH=heightNoise(256,2);
+const leatherNorm=CT(normalFrom(256,leatherH,9),false,6);
+
+/* environment light */
+try{const bin=Uint8Array.from(atob(envURL.split(',')[1]),c=>c.charCodeAt(0));const d=new EXRLoader().parse(bin.buffer);
+  const t=new THREE.DataTexture(d.data,d.width,d.height,d.format,d.type);t.colorSpace=THREE.LinearSRGBColorSpace;t.minFilter=t.magFilter=THREE.LinearFilter;t.generateMipmaps=false;t.flipY=true;t.needsUpdate=true;
+  t.mapping=THREE.EquirectangularReflectionMapping;const pm=new THREE.PMREMGenerator(renderer);scene.environment=pm.fromEquirectangular(t).texture;t.dispose();prog()}catch(e){console.warn('env',e);prog()}
+
+/* lights */
+scene.add(new THREE.HemisphereLight(0xffe7c4,0x120c08,0.12));
+const lamp=new THREE.SpotLight(0xffd4a0,70,8,0.9,0.6,1.6);lamp.position.set(0,2.2,0);lamp.target.position.set(0,0.7,0);
+lamp.castShadow=true;lamp.shadow.mapSize.set(2048,2048);lamp.shadow.bias=-0.0002;lamp.shadow.radius=4;lamp.shadow.camera.near=0.3;world.add(lamp,lamp.target);
+const bounce=new THREE.PointLight(0x5f8a5a,1.2,3,2);bounce.position.set(0,0.9,0);world.add(bounce);
+
+/* ---------- room (3D mode) ---------- */
+{
+  const floorMat=new THREE.MeshStandardMaterial({map:T('hardwood2_diffuse.jpg',true,[6,6]),roughnessMap:T('hardwood2_roughness.jpg',false,[6,6]),bumpMap:T('hardwood2_bump.jpg',false,[6,6]),bumpScale:0.6,roughness:0.9,color:0x8a6a55});
+  mesh(new THREE.CircleGeometry(7,64).rotateX(-Math.PI/2),floorMat,[0,0,0],room,false);
+  const rug=mesh(new THREE.CircleGeometry(2.4,64).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x3a1414,roughness:1,normalMap:feltNorm}),[0,0.004,0],room,false);rug.scale.z=0.8;
+  const wallMat=new THREE.MeshStandardMaterial({map:T('brick_diffuse.jpg',true,[18,3]),bumpMap:T('brick_bump.jpg',false,[18,3]),bumpScale:1.2,roughness:0.95,color:0x6a5048,side:THREE.BackSide});
+  mesh(new THREE.CylinderGeometry(5.2,5.2,4,64,1,true),wallMat,[0,2,0],room,false);
+  const wainscot=new THREE.MeshStandardMaterial({color:0x2a160c,roughness:0.5,side:THREE.BackSide});
+  mesh(new THREE.CylinderGeometry(5.18,5.18,1.1,64,1,true),wainscot,[0,0.55,0],room,false);
+  // wall sconces
+  for(let i=0;i<6;i++){const a=i/6*Math.PI*2+0.5;const x=Math.sin(a)*5.05,z=Math.cos(a)*5.05;
+    const sh=mesh(new THREE.CylinderGeometry(0.09,0.13,0.18,20,1,true),new THREE.MeshStandardMaterial({color:0xffe6b8,emissive:0xffb35c,emissiveIntensity:2.2,side:THREE.DoubleSide,roughness:.8}),[x,1.95,z],room,false);
+    const pl=new THREE.PointLight(0xffb36a,2,2.6,2);pl.position.set(x*0.96,1.95,z*0.96);room.add(pl)}
+  // bar shelf glow on one wall
+  const shelf=new THREE.Group();room.add(shelf);shelf.rotation.y=Math.PI;
+  for(let k=0;k<14;k++){const b=mesh(new THREE.CylinderGeometry(0.04,0.04,0.28,12),new THREE.MeshStandardMaterial({color:[0x7a3a10,0x2a4a20,0x6a1a1a,0xb08030][k%4],roughness:.15,metalness:.1,emissive:[0x3a1a05,0x10200a,0x300808,0x503510][k%4]}),[(k-7)*0.16,1.42+(k%2)*0.45,-4.95],shelf,false)}
+  mesh(new THREE.BoxGeometry(2.4,0.03,0.25),new THREE.MeshStandardMaterial({color:0x2a160c,roughness:.4}),[0,1.27,-4.95],shelf,false);
+  mesh(new THREE.BoxGeometry(2.4,0.03,0.25),new THREE.MeshStandardMaterial({color:0x2a160c,roughness:.4}),[0,1.72,-4.95],shelf,false);
+  const sl=new THREE.PointLight(0xffa860,5,3,2);sl.position.set(0,1.6,4.4);room.add(sl);
+  // pendant lamp
+  const shadePts=[];for(let i=0;i<=12;i++){const t=i/12;shadePts.push(new THREE.Vector2(0.06+Math.pow(t,1.6)*0.34,0.24-t*0.24))}
+  const shade=new THREE.LatheGeometry(shadePts,48);
+  mesh(shade,new THREE.MeshStandardMaterial({color:0x163a28,metalness:0.6,roughness:0.35,side:THREE.FrontSide}),[0,2.22,0],room,false);
+  mesh(shade,new THREE.MeshStandardMaterial({color:0x8a7a60,emissive:0xffc880,emissiveIntensity:0.12,side:THREE.BackSide,roughness:.9}),[0,2.22,0],room,false);
+  mesh(new THREE.SphereGeometry(0.04,20,12),new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xffe4b0,emissiveIntensity:6}),[0,2.25,0],room,false);
+  mesh(new THREE.CylinderGeometry(0.004,0.004,1.6),new THREE.MeshStandardMaterial({color:0x111111}),[0,3.25,0],room,false);
+}
+
+/* ---------- table ---------- */
+let TABLE_Y=0.76;const TRX=1.05,TRZ=0.8;
+const table=new THREE.Group();world.add(table);
+const glassMat=()=>new THREE.MeshPhysicalMaterial({color:0xffffff,transmission:1,thickness:0.01,roughness:0.03,ior:1.5,metalness:0,transparent:true,opacity:1,envMapIntensity:1.4,specularIntensity:1});
+const whiskyMat=new THREE.MeshPhysicalMaterial({color:0xd68a2c,transmission:0.85,thickness:0.03,roughness:0.05,ior:1.36,attenuationColor:new THREE.Color(0x9a4a08),attenuationDistance:0.04,transparent:true});
+function buildTable(){
+  while(table.children.length)table.remove(table.children[0]);
+  const Y=TABLE_Y;const ell=(g)=>{g.scale(1,1,TRZ/TRX);return g};
+  const wood=new THREE.MeshPhysicalMaterial({map:T('hardwood2_diffuse.jpg',true,[3,1]),roughnessMap:T('hardwood2_roughness.jpg',false,[3,1]),color:0x4a2a18,roughness:0.45,clearcoat:0.8,clearcoatRoughness:0.15});
+  const leather=new THREE.MeshPhysicalMaterial({color:0x2a140a,roughness:0.55,normalMap:leatherNorm,normalScale:new THREE.Vector2(0.6,0.6),clearcoat:0.35,clearcoatRoughness:0.4,sheen:0.3,sheenColor:new THREE.Color(0x5a3018)});
+  const felt=new THREE.MeshPhysicalMaterial({map:feltMap,normalMap:feltNorm,normalScale:new THREE.Vector2(0.5,0.5),roughness:0.97,sheen:0.35,sheenColor:new THREE.Color(0x1f6a44),sheenRoughness:0.8});
+  mesh(ell(new THREE.CylinderGeometry(TRX+0.06,TRX+0.02,0.1,96)),wood,[0,Y-0.06,0],table);
+  mesh(ell(new THREE.CylinderGeometry(TRX-0.06,TRX-0.06,0.03,96)),felt,[0,Y-0.004,0],table);
+  {const g=new THREE.RingGeometry(TRX-0.13,TRX-0.03,96,1);g.rotateX(-Math.PI/2);ell(g);mesh(g,wood,[0,Y+0.012,0],table)}
+  {const g=new THREE.TorusGeometry(TRX+0.02,0.055,20,160);g.scale(1,TRZ/TRX,0.75);g.rotateX(Math.PI/2);mesh(g,leather,[0,Y+0.03,0],table)}
+  {const g=new THREE.RingGeometry(TRX*0.6,TRX*0.6+0.006,128,1);g.rotateX(-Math.PI/2);ell(g);mesh(g,new THREE.MeshStandardMaterial({color:0xd8c48c,roughness:.8,transparent:true,opacity:.65}),[0,Y+0.0115,0],table,false)}
+  mesh(new THREE.CylinderGeometry(0.11,0.16,Y-0.1,24),new THREE.MeshPhysicalMaterial({color:0x1a0e08,roughness:.35,clearcoat:.6}),[0,(Y-0.1)/2,0],table);
+  mesh(new THREE.CylinderGeometry(0.45,0.5,0.05,40),new THREE.MeshPhysicalMaterial({color:0x1a0e08,roughness:.35,clearcoat:.6}),[0,0.025,0],table);
+  // whisky bottle
+  const prof=[[0,0],[0.042,0],[0.046,0.006],[0.046,0.16],[0.04,0.19],[0.016,0.215],[0.014,0.26],[0.016,0.275],[0.0,0.275]].map(p=>new THREE.Vector2(p[0],p[1]));
+  const bottle=new THREE.Group();table.add(bottle);bottle.position.set(-0.46,Y+0.0125,0.05);
+  mesh(new THREE.LatheGeometry(prof,40),new THREE.MeshPhysicalMaterial({color:0xfff2dc,transmission:1,thickness:0.02,roughness:0.04,ior:1.5,transparent:true,attenuationColor:new THREE.Color(0xd9b38a),attenuationDistance:0.3}),[0,0,0],bottle);
+  mesh(new THREE.CylinderGeometry(0.041,0.041,0.12,40),whiskyMat,[0,0.066,0],bottle,false);
+  {const c=document.createElement('canvas');c.width=512;c.height=160;const x=c.getContext('2d');x.fillStyle='#efe4c8';x.fillRect(0,0,512,160);x.fillStyle='#1b1a17';x.fillRect(0,0,512,14);x.fillRect(0,146,512,14);x.fillStyle='#2a1a10';x.font='bold 34px Georgia,serif';x.textAlign='center';x.fillText('SINGLE MALT',128,78);x.font='italic 22px Georgia,serif';x.fillText('aged 12 years',128,112);x.fillText('aged 12 years',384,112);x.font='bold 34px Georgia,serif';x.fillText('SINGLE MALT',384,78);
+   const lt=new THREE.CanvasTexture(c);lt.colorSpace=THREE.SRGBColorSpace;mesh(new THREE.CylinderGeometry(0.0475,0.0475,0.07,40,1,true),new THREE.MeshStandardMaterial({map:lt,roughness:.85}),[0,0.09,0],bottle)}
+  mesh(new THREE.CylinderGeometry(0.018,0.018,0.03,20),new THREE.MeshPhysicalMaterial({color:0x111111,roughness:.3,metalness:.8}),[0,0.285,0],bottle);
+}
+function makeGlass(){const g=new THREE.Group();
+  const prof=[[0,0],[0.036,0],[0.037,0.002],[0.038,0.085],[0.0345,0.085],[0.0335,0.016],[0,0.016]].map(p=>new THREE.Vector2(p[0],p[1]));
+  mesh(new THREE.LatheGeometry(prof,40),glassMat(),[0,0,0],g);
+  const liq=mesh(new THREE.CylinderGeometry(0.0332,0.0332,0.028,32),whiskyMat,[0,0.031,0],g,false);
+  const ice=mesh(new RoundedBoxGeometry(0.026,0.024,0.026,2,0.004),new THREE.MeshPhysicalMaterial({color:0xffffff,transmission:0.9,roughness:0.12,thickness:0.02,ior:1.31,transparent:true}),[0.004,0.04,-0.003],g,false);ice.rotation.set(0.3,0.5,0.2);
+  g.userData.liq=liq;g.userData.ice=ice;return g}
+
+/* cards */
+const texCache={};
+function cardTex(c){const key=c?c.r+'_'+c.s:'back';if(texCache[key])return texCache[key];
+  const W=256,H=356;const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');
+  x.fillStyle='#fbfaf5';x.beginPath();x.roundRect(0,0,W,H,20);x.fill();
+  if(!c){x.fillStyle='#7d1717';x.beginPath();x.roundRect(14,14,W-28,H-28,10);x.fill();x.strokeStyle='rgba(255,255,255,.22)';x.lineWidth=2;
+    for(let i=-H;i<W+H;i+=12){x.beginPath();x.moveTo(i,14);x.lineTo(i-H,H);x.stroke();x.beginPath();x.moveTo(i-H,14);x.lineTo(i,H);x.stroke()}
+    x.strokeStyle='#fbfaf5';x.lineWidth=6;x.strokeRect(26,26,W-52,H-52)}
+  else{const col=isRed(c.s)?'#c0241c':'#141414';x.fillStyle=col;x.textAlign='center';
+    x.font='bold 54px Georgia,serif';x.fillText(rname(c.r),34,60);x.font='44px serif';x.fillText(SUITS[c.s],34,104);
+    x.save();x.translate(W,H);x.rotate(Math.PI);x.font='bold 54px Georgia,serif';x.fillText(rname(c.r),34,60);x.font='44px serif';x.fillText(SUITS[c.s],34,104);x.restore();
+    x.font=(c.r>10?'150px':'130px')+' serif';x.fillText(c.r>10?rname(c.r):SUITS[c.s],W/2,H/2+48);
+    if(c.r>10){x.font='60px serif';x.fillText(SUITS[c.s],W/2,H/2+110)}}
+  const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return texCache[key]=t}
+const CW=0.075,CH=0.105;
+const cardGeo=new THREE.PlaneGeometry(CW,CH);
+const backMat=new THREE.MeshPhysicalMaterial({map:cardTex(null),roughness:.45,clearcoat:.3});
+const faceMat=c=>new THREE.MeshPhysicalMaterial({map:cardTex(c),roughness:.45,clearcoat:.3});
+function makeCard(c){const g=new THREE.Group();
+  const f=new THREE.Mesh(cardGeo,c?faceMat(c):backMat);f.rotation.x=-Math.PI/2;f.position.y=0.0006;f.receiveShadow=true;f.castShadow=true;
+  const b=new THREE.Mesh(cardGeo,backMat);b.rotation.x=Math.PI/2;g.add(f,b);g.userData.face=f;return g}
+
+/* chips */
+const CHIP_COL=[[500,'#5b2a86'],[100,'#151515'],[25,'#1d7a44'],[5,'#b8231d'],[1,'#e9e6dc']];
+const chipGeo=new THREE.CylinderGeometry(0.0195,0.0195,0.0034,32);
+const chipMats={};
+CHIP_COL.forEach(([v,col])=>{
+  const s=document.createElement('canvas');s.width=256;s.height=16;let x=s.getContext('2d');x.fillStyle=col;x.fillRect(0,0,256,16);x.fillStyle=v===1?'#2a5ab0':'#f4f1ea';for(let i=0;i<6;i++)x.fillRect(i*42.6+8,0,16,16);
+  const t=document.createElement('canvas');t.width=t.height=128;x=t.getContext('2d');x.fillStyle=col;x.fillRect(0,0,128,128);x.strokeStyle=v===1?'#2a5ab0':'#f4f1ea';x.lineWidth=10;x.setLineDash([16,13]);x.beginPath();x.arc(64,64,56,0,7);x.stroke();
+  x.setLineDash([]);x.fillStyle='#efe9da';x.beginPath();x.arc(64,64,34,0,7);x.fill();x.fillStyle='#1a1a1a';x.font='bold 30px Georgia';x.textAlign='center';x.fillText(String(v),64,75);
+  const side=new THREE.CanvasTexture(s),top=new THREE.CanvasTexture(t);side.colorSpace=top.colorSpace=THREE.SRGBColorSpace;
+  const p={roughness:.38,clearcoat:.5,clearcoatRoughness:.3};
+  chipMats[v]=[new THREE.MeshPhysicalMaterial({map:side,...p}),new THREE.MeshPhysicalMaterial({map:top,...p}),new THREE.MeshPhysicalMaterial({map:top,...p})]});
+function chipPile(amount,parent){
+  while(parent.children.length)parent.remove(parent.children[0]);
+  if(amount<=0)return;let left=amount;const stacks=[];
+  for(const [v] of CHIP_COL){let k=Math.floor(left/v);left-=k*v;k=Math.min(k,12);if(k)stacks.push([v,k])}
+  stacks.slice(0,4).forEach(([v,k],i)=>{for(let j=0;j<k;j++){const m=new THREE.Mesh(chipGeo,chipMats[v]);m.position.set((i%2)*0.042-0.021+rnd(-.001,.001),0.0017+j*0.0035,Math.floor(i/2)*0.042+rnd(-.001,.001));m.rotation.y=Math.random()*6;m.castShadow=true;m.receiveShadow=true;parent.add(m)}});
+}
+
+/* seats */
+const SEATR={x:1.42,z:1.12};
+const seatAng=[90,222,270,318].map(a=>a*Math.PI/180);
+const seatPos=seatAng.map(a=>new THREE.Vector3(Math.cos(a)*SEATR.x,0,Math.sin(a)*SEATR.z));
+const toward=(i,f)=>{const p=seatPos[i];const d=new THREE.Vector3(-p.x,0,-p.z).normalize();const q=p.clone().add(d.multiplyScalar(f));q.y=TABLE_Y+0.0125;return q};
+const sideV=(i,m)=>new THREE.Vector3(-seatPos[i].z,0,seatPos[i].x).normalize().multiplyScalar(m);
+
+function makeChair(){const c=new THREE.Group();
+  const wood=new THREE.MeshPhysicalMaterial({color:0x2a140a,roughness:.4,clearcoat:.6});
+  const lea=new THREE.MeshPhysicalMaterial({color:0x4a0f12,roughness:.5,normalMap:leatherNorm,clearcoat:.3,sheen:.4,sheenColor:new THREE.Color(0x7a2a2a)});
+  mesh(new RoundedBoxGeometry(0.5,0.09,0.48,3,0.03),lea,[0,0.47,-0.06],c);
+  mesh(new RoundedBoxGeometry(0.5,0.62,0.08,3,0.03),lea,[0,0.84,-0.31],c);
+  for(const [x,z] of [[-.22,-.27],[.22,-.27],[-.22,.15],[.22,.15]])mesh(new THREE.CylinderGeometry(0.018,0.014,0.43,10),wood,[x,0.215,z],c);
+  for(const x of[-.27,.27]){mesh(new RoundedBoxGeometry(0.06,0.04,0.42,2,0.015),wood,[x,0.66,-0.08],c);mesh(new THREE.CylinderGeometry(0.014,0.014,0.2,8),wood,[x,0.56,0.08],c)}
+  return c}
+
+/* ---------- players & characters ---------- */
+const CHARS=[
+  {name:'Professor',file:'Male_Adult_03',style:{tight:0.08,aggr:0.38,bluff:0.06},tell:'chin',height:1.62},
+  {name:'Cowboy',file:'Male_Adult_05',style:{tight:-0.06,aggr:0.75,bluff:0.24},tell:'hat',height:1.66,hat:true},
+  {name:'Shark',file:'Business_Male_04',style:{tight:0.02,aggr:0.6,bluff:0.13},tell:'collar',height:1.62}
+];
+const players=[{name:'You',isBot:false},...CHARS.map(c=>({name:c.name,isBot:true,cfg:c}))];
+
+function makeHat(){const g=new THREE.Group();
+  const felt=new THREE.MeshPhysicalMaterial({color:0x5a3a22,roughness:0.95,normalMap:feltNorm,normalScale:new THREE.Vector2(.6,.6),sheen:.6,sheenColor:new THREE.Color(0x8a6040)});
+  const pts=[];for(let i=0;i<=16;i++){const t=i/16;pts.push(new THREE.Vector2(0.18-t*0.1+0.04*Math.sin(t*Math.PI)*0,0))}
+  const brimPts=[];for(let i=0;i<=20;i++){const t=i/20;brimPts.push(new THREE.Vector2(0.075+t*0.115,0.012*Math.pow(t,3)+0.0))}
+  const brimTop=brimPts.slice().reverse().map(p=>new THREE.Vector2(p.x,p.y+0.006));
+  const brim=new THREE.LatheGeometry([...brimPts,...brimTop],48);brim.scale(1,1,1.12);
+  // brim curl on the sides
+  const pa=brim.attributes.position;for(let i=0;i<pa.count;i++){const x=pa.getX(i),z=pa.getZ(i);const r=Math.hypot(x,z);const side=Math.abs(x)/Math.max(r,1e-4);pa.setY(i,pa.getY(i)+Math.pow(Math.max(0,r-0.12),1.5)*side*side*1.6)}brim.computeVertexNormals();
+  mesh(brim,felt,[0,0,0],g);
+  const crown=[];for(let i=0;i<=14;i++){const t=i/14;crown.push(new THREE.Vector2(0.086-0.012*t-(t>0.85?(t-0.85)*0.25:0),t*0.12))}crown.push(new THREE.Vector2(0,0.118));
+  const cg=new THREE.LatheGeometry(crown,40);cg.scale(1,1,1.15);
+  const cp=cg.attributes.position;for(let i=0;i<cp.count;i++){const y=cp.getY(i),x=cp.getX(i);if(y>0.1)cp.setY(i,y-0.025*Math.exp(-x*x/0.0015))}cg.computeVertexNormals();
+  mesh(cg,felt,[0,0.004,0],g);
+  mesh(new THREE.CylinderGeometry(0.0865,0.0865,0.018,40,1,true).scale(1,1,1.15),new THREE.MeshStandardMaterial({color:0x1a0f08,roughness:.7}),[0,0.016,0],g);
+  return g}
+
+async function loadPlayers(){
+  for(let i=0;i<4;i++){const p=players[i];
+    p.seat=i;p.chips=1000;
+    const chair=makeChair();world.add(chair);chair.position.copy(seatPos[i]);chair.rotation.y=Math.atan2(-seatPos[i].x,-seatPos[i].z);
+    if(i===0){chair.visible=false}
+    if(p.isBot){
+      const ch=await loadChar('./'+p.cfg.file,{height:p.cfg.height,seatY:0.53});
+      ch.root.position.copy(seatPos[i]);ch.root.rotation.y=Math.atan2(-seatPos[i].x,-seatPos[i].z);world.add(ch.root);p.char=ch;
+      if(p.cfg.hat){const hat=makeHat();world.add(hat);ch.root.updateMatrixWorld(true);const hb=ch.headBone;const hp=hb.getWorldPosition(new THREE.Vector3());
+        hat.position.copy(world.worldToLocal(hp)).add(new THREE.Vector3(0,0.115,0).applyAxisAngle(new THREE.Vector3(0,1,0),ch.root.rotation.y));hat.position.add(new THREE.Vector3(0,0,-0.025).applyAxisAngle(new THREE.Vector3(0,1,0),ch.root.rotation.y));
+        hat.rotation.set(0.05,ch.root.rotation.y,0,'YXZ');hb.attach(hat);ch.hatObj=hat}
+      prog('Seating the '+p.name+'…')}
+  }
+  // table height from where hands rest
+  let hy=0;players.forEach(p=>{if(p.isBot){p.char.root.updateMatrixWorld(true);hy+=p.char.hand.getWorldPosition(new THREE.Vector3()).y}});hy/=3;
+  TABLE_Y=THREE.MathUtils.clamp(hy-0.05,0.68,0.8);
+  buildTable();
+  players.forEach((p,i)=>{
+    p.betPile=new THREE.Group();world.add(p.betPile);p.betPile.position.copy(toward(i,0.6));
+    p.stackPile=new THREE.Group();world.add(p.stackPile);p.stackPile.position.copy(toward(i,0.42)).add(sideV(i,0.2));
+    const g=makeGlass();world.add(g);g.position.copy(toward(i,0.42)).add(sideV(i,i===0?0.24:-0.26));g.userData.home=g.position.clone();p.glass=g;
+  });
+  potPile.position.set(0,TABLE_Y+0.0125,0.12);
+  lamp.target.position.y=TABLE_Y;
+}
+const potPile=new THREE.Group();world.add(potPile);
+const dealerBtn=new THREE.Group();world.add(dealerBtn);
+{const t=document.createElement('canvas');t.width=t.height=128;const x=t.getContext('2d');x.fillStyle='#f6f3ea';x.fillRect(0,0,128,128);x.fillStyle='#111';x.font='bold 70px Georgia';x.textAlign='center';x.fillText('D',64,88);x.strokeStyle='#111';x.lineWidth=4;x.beginPath();x.arc(64,64,54,0,7);x.stroke();
+ const tt=new THREE.CanvasTexture(t);tt.colorSpace=THREE.SRGBColorSpace;
+ mesh(new THREE.CylinderGeometry(0.028,0.028,0.009,32),[new THREE.MeshPhysicalMaterial({color:0xf2efe6,roughness:.3,clearcoat:1}),new THREE.MeshPhysicalMaterial({map:tt,roughness:.3,clearcoat:1}),new THREE.MeshStandardMaterial({color:0xddd})],[0,0.0045,0],dealerBtn)}
+
+/* ---------- tween ---------- */
+const tweens=[];
+function tween(dur,fn){return new Promise(res=>tweens.push({t:0,dur,fn,res}))}
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+function moveObj(o,to,dur=0.35,arc=0.08){const from=o.position.clone();return tween(dur,k=>{const e=ease(k);o.position.lerpVectors(from,to,e);o.position.y+=Math.sin(Math.PI*e)*arc})}
+
+function playAnim(p,type){const ch=p.char;if(!ch)return;const dur={drink:3.4,chin:2.2,hat:2.0,collar:2.2,lean:2.6,think:2.2,win:2.4,fold:1.2}[type]||2;
+  if(!ch.play(type,dur))return;
+  if(type==='drink'){const g=p.glass;ch.anim.onT=k=>{const w=Math.min(1,Math.sin(k*Math.PI)*1.7);g.userData.held=w>0.55};ch.anim.end=()=>{g.userData.held=false;g.position.copy(g.userData.home);g.rotation.set(0,0,0);const l=g.userData.liq;l.scale.y=Math.max(0.25,l.scale.y-0.18);l.position.y=0.016+0.014*l.scale.y}}}
+
+/* ---------- camera controls ---------- */
+const orbit={yaw:0,pitch:0.5,dist:2.3,target:new THREE.Vector3(0,0.78,-0.15)};
+function placeCam(){const o=orbit;camera.position.set(o.target.x+Math.sin(o.yaw)*Math.cos(o.pitch)*o.dist,o.target.y+Math.sin(o.pitch)*o.dist,o.target.z+Math.cos(o.yaw)*Math.cos(o.pitch)*o.dist);camera.lookAt(o.target)}
+{const pts=new Map();let pd=0;
+ canvas.addEventListener('pointerdown',e=>{pts.set(e.pointerId,{x:e.clientX,y:e.clientY});canvas.setPointerCapture(e.pointerId)});
+ canvas.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||renderer.xr.isPresenting)return;const p=pts.get(e.pointerId);
+   if(pts.size===1){orbit.yaw-=(e.clientX-p.x)*0.006;orbit.pitch=THREE.MathUtils.clamp(orbit.pitch+(e.clientY-p.y)*0.004,0.08,1.3)}
+   p.x=e.clientX;p.y=e.clientY;
+   if(pts.size===2){const [a,b]=[...pts.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);if(pd)orbit.dist=THREE.MathUtils.clamp(orbit.dist*pd/d,0.7,4.5);pd=d}});
+ const up=e=>{pts.delete(e.pointerId);pd=0};canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
+ canvas.addEventListener('wheel',e=>{orbit.dist=THREE.MathUtils.clamp(orbit.dist*(1+e.deltaY*0.001),0.7,4.5);e.preventDefault()},{passive:false})}
+
+/* ---------- labels ---------- */
+const tagsEl=$('tags');
+players.forEach(p=>{if(!p.isBot)return;const d=document.createElement('div');d.className='tag';d.innerHTML='<div class="act"></div><br><div class="nm"><span class="n"></span> · <b class="c"></b><span class="d"></span></div>';tagsEl.appendChild(d);p.tag=d;d.querySelector('.n').textContent=p.name});
+const tmpV=new THREE.Vector3();
+function updateTags(){const cam=renderer.xr.isPresenting?renderer.xr.getCamera():camera;const w=innerWidth,h=innerHeight;
+  players.forEach(p=>{if(!p.isBot||!p.char)return;p.char.headBone.getWorldPosition(tmpV);tmpV.y+=0.3*world.scale.y;tmpV.project(cam);
+    p.tag.style.display=tmpV.z<1?'':'none';p.tag.style.left=Math.max(66,Math.min(w-66,(tmpV.x+1)/2*w))+'px';p.tag.style.top=((1-tmpV.y)/2*h)+'px';
+    p.tag.querySelector('.c').textContent=p.chips;p.tag.querySelector('.d').innerHTML=G.dealer===p.seat?'<span class="dl">D</span>':'';
+    p.tag.classList.toggle('turn',G.turn===p.seat);p.tag.classList.toggle('out',!!p.folded||(p.chips<=0&&!p.inHand))})}
+function say(p,text){if(!p.tag)return;const a=p.tag.querySelector('.act');a.textContent=text;a.classList.add('show');clearTimeout(p._say);p._say=setTimeout(()=>a.classList.remove('show'),2200)}
+
+/* ---------- render loop ---------- */
+const clock=new THREE.Clock();
+let ready=false;
+const look=new THREE.Vector3();
+function frame(){const dt=Math.min(clock.getDelta(),0.05);
+  for(let i=tweens.length-1;i>=0;i--){const tw=tweens[i];tw.t+=dt;const k=Math.min(1,tw.t/tw.dur);tw.fn(k);if(k>=1){tweens.splice(i,1);tw.res()}}
+  if(!renderer.xr.isPresenting)placeCam();
+  const cam=renderer.xr.isPresenting?renderer.xr.getCamera():camera;
+  if(ready){
+    const turnP=G.turn!=null?players[G.turn]:null;
+    players.forEach(p=>{if(!p.isBot)return;const ch=p.char;
+      if(turnP&&turnP!==p&&turnP.isBot&&Math.sin(ch.t*0.5+p.seat)>-0.3)turnP.char.headBone.getWorldPosition(look);
+      else if(Math.sin(ch.t*0.27+p.seat*2)>-0.1)cam.getWorldPosition(look);
+      else look.copy(world.localToWorld(new THREE.Vector3(0,TABLE_Y,0.05)));
+      ch.update(dt,look,{folded:p.folded});
+      const g=p.glass;if(g.userData.held){const hp=ch.hand.getWorldPosition(new THREE.Vector3());const fp=ch.bones['R Finger2'].getWorldPosition(new THREE.Vector3());
+        const at=hp.lerp(fp,0.55);at.y-=0.045*world.scale.y;g.position.copy(world.worldToLocal(at));g.rotation.set(0,0,0)}
+      if(!ch.anim&&!p.folded&&Math.random()<dt*0.03)playAnim(p,Math.random()<0.65?'drink':'think');
+    });
+  }
+  renderer.render(scene,camera);if(ready)updateTags()}
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?66:48;camera.updateProjectionMatrix();
+  orbit.dist=w<h?3.9:1.95;orbit.pitch=w<h?0.42:0.3;orbit.target.set(0,w<h?0.95:0.92,w<h?-0.32:-0.2)}
+addEventListener('resize',resize);resize();
+
+/* ---------- view modes ---------- */
+const video=$('video');let stream=null;
+const reticle=new THREE.Mesh(new THREE.RingGeometry(0.08,0.11,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xe2b552}));reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
+function setModeBtn(id){['m3d','mcam','mar'].forEach(b=>$(b).classList.toggle('on',b===id))}
+function toast(html,ms=1800){const t=$('toast');t.innerHTML=html;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),ms)}
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.style.display='none'}
+function mode3d(){stopCam();room.visible=true;scene.background=BG;scene.fog=new THREE.FogExp2(0x0b0806,0.09);world.scale.setScalar(1);world.position.set(0,0,0);world.rotation.set(0,0,0);setModeBtn('m3d')}
+function realMode(){room.visible=false;scene.background=null;scene.fog=null}
+mode3d();
+$('m3d').onclick=()=>{if(renderer.xr.isPresenting)renderer.xr.getSession().end();mode3d()};
+$('mcam').onclick=async()=>{if(renderer.xr.isPresenting)renderer.xr.getSession().end();
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});video.srcObject=stream;await video.play();video.style.display='block';
+    realMode();setModeBtn('mcam');toast('Camera mode<small>Drag to turn the table, pinch to resize</small>')}
+  catch(e){toast('Camera unavailable here<small>Open the game in a phone browser to use the camera</small>',2600)}};
+let hitSrc=null,placed=false,arScale=0.3;
+$('mar').onclick=async()=>{
+  const ok=navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar').catch(()=>false);
+  if(!ok){toast('AR not supported here<small>Use Chrome on Android, or Camera mode</small>',2600);return}
+  try{stopCam();const s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test'],optionalFeatures:['dom-overlay'],domOverlay:{root:$('ui')}});
+    renderer.xr.setReferenceSpaceType('local');await renderer.xr.setSession(s);
+    realMode();world.visible=false;placed=false;setModeBtn('mar');$('msize').style.display='';$('reticleHint').style.display='block';
+    const vs=await s.requestReferenceSpace('viewer');hitSrc=await s.requestHitTestSource({space:vs});
+    s.addEventListener('select',()=>{if(!reticle.visible)return;const p=new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
+      world.scale.setScalar(arScale);world.position.copy(p);const cp=renderer.xr.getCamera().getWorldPosition(new THREE.Vector3());world.rotation.y=Math.atan2(cp.x-p.x,cp.z-p.z);
+      world.visible=true;placed=true;$('reticleHint').style.display='none'});
+    s.addEventListener('end',()=>{hitSrc=null;reticle.visible=false;world.visible=true;$('reticleHint').style.display='none';$('msize').style.display='none';mode3d()});
+  }catch(e){toast('Could not start AR',2000)}};
+$('msize').onclick=()=>{arScale=arScale<0.5?1:0.3;if(placed)world.scale.setScalar(arScale);$('msize').textContent=arScale<0.5?'Mini':'Real size';toast(arScale<0.5?'Mini table<small>Fits on a real tabletop</small>':'Real size<small>Place it on the floor</small>')};
+$('ui').addEventListener('beforexrselect',e=>{if(e.target.closest('button,input,.sheet'))e.preventDefault()});
+renderer.setAnimationLoop((t,fr)=>{if(fr&&hitSrc){const ref=renderer.xr.getReferenceSpace();const hs=fr.getHitTestResults(hitSrc);
+  if(hs.length&&!placed){reticle.visible=true;reticle.matrix.fromArray(hs[0].getPose(ref).transform.matrix)}else reticle.visible=false}frame()});
+
+/* ---------- game state ---------- */
+const G={dealer:0,turn:null,board:[],currentBet:0,minRaise:20,phase:'',handNo:0,BB:20,SB:10};
+const potTotal=()=>players.reduce((a,p)=>a+(p.total||0),0);
+const inPlay=()=>players.filter(p=>p.inHand&&!p.folded);
+const canAct=()=>players.filter(p=>p.inHand&&!p.folded&&!p.allIn);
+function nextSeat(i,f){for(let k=1;k<=4;k++){const j=(i+k)%4;if(f(players[j]))return j}return -1}
+function refreshPiles(){players.forEach(p=>{chipPile(p.bet||0,p.betPile);chipPile(Math.min(p.chips,3000),p.stackPile)});chipPile(potTotal()-players.reduce((a,p)=>a+(p.bet||0),0),potPile);
+  $('potv').textContent=potTotal();$('mychips').textContent=players[0].chips}
+function put(p,amt){amt=Math.max(0,Math.min(amt,p.chips));p.chips-=amt;p.bet+=amt;p.total+=amt;if(p.chips===0)p.allIn=true;refreshPiles();return amt}
+function cardHTML(c){return c?`<div class="card${isRed(c.s)?' r':''}">${rname(c.r)}<i>${SUITS[c.s]}</i></div>`:'<div class="card back"></div>'}
+function showMyHand(){const me=players[0];$('myhand').innerHTML=me.inHand&&me.hand.length?me.hand.map(cardHTML).join(''):cardHTML(null)+cardHTML(null);
+  $('myhn').textContent=me.inHand&&me.hand.length&&!me.folded?(G.board.length?handName(eval7(me.hand.concat(G.board))):(me.hand[0].r===me.hand[1].r?'Pocket '+plural(me.hand[0].r):rname(Math.max(me.hand[0].r,me.hand[1].r))+'-'+rname(Math.min(me.hand[0].r,me.hand[1].r))+(me.hand[0].s===me.hand[1].s?' suited':''))):(me.folded?'Folded':' ');
+  $('mydl').innerHTML=G.dealer===0?'<span class="dl">D</span>':''}
+
+const deckPos=()=>new THREE.Vector3(0.3,TABLE_Y+0.03,-0.12);
+const dealt=[];
+function clearTable(){dealt.forEach(m=>world.remove(m));dealt.length=0}
+async function dealTo(p,idx){const c=makeCard(p.isBot?null:p.hand[idx]);world.add(c);dealt.push(c);c.position.copy(deckPos());
+  const t=toward(p.seat,0.3).add(sideV(p.seat,(idx-0.5)*0.045));t.y+=0.0005+idx*0.0008;
+  c.rotation.y=Math.atan2(-seatPos[p.seat].x,-seatPos[p.seat].z)+Math.PI+(idx-0.5)*0.18;if(p.seat===0)c.rotation.y=(idx-0.5)*0.18;
+  p.cardMeshes[idx]=c;await moveObj(c,t,0.26,0.06)}
+async function flipCard(m,c){m.userData.face.material=faceMat(c);const y0=m.position.y;
+  await tween(0.35,k=>{m.scale.x=Math.max(0.02,Math.abs(Math.cos(k*Math.PI)));m.position.y=y0+Math.sin(k*Math.PI)*0.04});m.scale.x=1;m.position.y=y0}
+async function boardCard(c,i){const m=makeCard(c);world.add(m);dealt.push(m);m.position.copy(deckPos());m.userData.face.material=backMat;
+  await moveObj(m,new THREE.Vector3((i-2)*0.075,TABLE_Y+0.0135,-0.06),0.28,0.05);await flipCard(m,c)}
+
+/* ---------- human input ---------- */
+let humanResolve=null,raiseOpen=false;
+function setButtons(on){const me=players[0];const toCall=G.currentBet-me.bet;
+  $('bFold').disabled=!on;$('bCall').disabled=!on;$('bRaise').disabled=!on||me.chips<=toCall;
+  $('bCall').textContent=toCall>0?(toCall>=me.chips?'All in '+me.chips:'Call '+toCall):'Check';
+  $('bRaise').textContent=G.currentBet>0?'Raise':'Bet';
+  if(!on){$('raiseBox').classList.remove('show');raiseOpen=false}
+  $('wait').textContent=on?(toCall>0?`${toCall} to call`:'Your move'):''}
+function raiseBounds(){const me=players[0];const min=Math.min(me.bet+me.chips,Math.max(G.currentBet+G.minRaise,G.BB));return{min,max:me.bet+me.chips}}
+function updRaise(){const{min,max}=raiseBounds();const sl=$('rSl');sl.min=min;sl.max=max;sl.step=Math.max(5,Math.round((max-min)/40/5)*5)||5;$('rOut').textContent=+sl.value>=max?'All in':sl.value}
+$('rSl').oninput=updRaise;
+$('rHalf').onclick=()=>{const{min,max}=raiseBounds();$('rSl').value=Math.min(max,Math.max(min,G.currentBet+Math.round(potTotal()/2)));updRaise()};
+$('rPot').onclick=()=>{const{min,max}=raiseBounds();$('rSl').value=Math.min(max,Math.max(min,G.currentBet+potTotal()+(G.currentBet-players[0].bet)));updRaise()};
+$('bFold').onclick=()=>humanResolve&&humanResolve({type:'fold'});
+$('bCall').onclick=()=>{const toCall=G.currentBet-players[0].bet;humanResolve&&humanResolve(toCall>0?{type:'call'}:{type:'check'})};
+$('bRaise').onclick=()=>{if(!raiseOpen){raiseOpen=true;$('raiseBox').classList.add('show');$('rSl').value=raiseBounds().min;updRaise();$('bRaise').textContent='Confirm';return}
+  humanResolve&&humanResolve({type:'raise',to:+$('rSl').value})};
+function humanAction(){return new Promise(r=>{humanResolve=a=>{humanResolve=null;setButtons(false);r(a)};setButtons(true)})}
+
+/* ---------- bot brain ---------- */
+async function botAction(p){
+  const st=p.cfg.style;const toCall=G.currentBet-p.bet;const pot=potTotal();const nOpp=inPlay().length-1;
+  await sleep(rnd(800,1500));
+  const eq=equity(p.hand,G.board,Math.max(1,nOpp));const fair=1/(nOpp+1);const potOdds=toCall/(pot+toCall||1);
+  let a,bluff=false;
+  const raiseTo=f=>{const tgt=Math.round((G.currentBet+Math.max(G.minRaise,(pot+toCall)*f))/5)*5;return Math.min(p.bet+p.chips,Math.max(tgt,G.currentBet+G.minRaise))};
+  const strong=eq>Math.min(0.85,fair*1.9+0.12+st.tight),good=eq>Math.min(0.7,fair*1.35+st.tight);
+  if(toCall===0){
+    if(strong&&Math.random()<0.55+st.aggr*0.4)a={type:'raise',to:raiseTo(rnd(0.5,0.9))};
+    else if(good&&Math.random()<st.aggr*0.6)a={type:'raise',to:raiseTo(rnd(0.4,0.7))};
+    else if(Math.random()<st.bluff){a={type:'raise',to:raiseTo(rnd(0.5,0.8))};bluff=true}
+    else a={type:'check'};
+  }else{
+    const commit=toCall/(p.chips+p.bet+1);
+    if(strong&&Math.random()<st.aggr)a={type:'raise',to:raiseTo(rnd(0.6,1))};
+    else if(eq>potOdds+0.04+st.tight+commit*0.15||(G.board.length===0&&toCall<=G.BB&&eq>fair*0.8))a={type:'call'};
+    else if(Math.random()<st.bluff*0.45&&G.board.length<5&&commit<0.3){a={type:'raise',to:raiseTo(rnd(0.6,0.9))};bluff=true}
+    else a={type:'fold'};
+  }
+  if(a.type==='raise'&&a.to<=G.currentBet)a={type:toCall?'call':'check'};
+  if(p.char.anim&&p.char.anim.type!=='drink')p.char.anim=null;
+  if(bluff&&Math.random()<0.75)playAnim(p,p.cfg.tell);
+  else if(!bluff&&a.type==='raise'&&Math.random()<0.1)playAnim(p,p.cfg.tell);
+  else if(strong&&Math.random()<0.4)playAnim(p,'lean');
+  return a}
+
+/* ---------- hand flow ---------- */
+function applyAction(p,a){const toCall=G.currentBet-p.bet;
+  if(a.type==='fold'){p.folded=true;say(p,'Fold');if(p.isBot)playAnim(p,'fold');p.cardMeshes.forEach(m=>m&&moveObj(m,new THREE.Vector3(m.position.x*0.7,TABLE_Y+0.0135,m.position.z*0.7),0.3,0.03))}
+  else if(a.type==='check'){say(p,'Check')}
+  else if(a.type==='call'){const amt=put(p,toCall);say(p,p.allIn?'All in '+p.bet:'Call '+amt)}
+  else if(a.type==='raise'){const was=G.currentBet;const to=Math.min(a.to,p.bet+p.chips);const inc=to-G.currentBet;put(p,to-p.bet);
+    if(inc>=G.minRaise)G.minRaise=inc;
+    if(p.bet>G.currentBet){G.currentBet=p.bet;players.forEach(o=>{if(o!==p&&o.inHand&&!o.folded&&!o.allIn)o.needAct=true})}
+    say(p,p.allIn?'All in '+p.bet:(was===0?'Bet ':'Raise to ')+p.bet)}
+  p.needAct=false;showMyHand()}
+async function bettingRound(start){
+  players.forEach(p=>p.needAct=p.inHand&&!p.folded&&!p.allIn);
+  let i=start,guard=0;const skip=canAct().length<2&&canAct().every(p=>p.bet>=G.currentBet);
+  while(!skip&&guard++<200){
+    if(inPlay().length<2)break;if(!players.some(p=>p.needAct))break;
+    const p=players[i];
+    if(p.needAct&&p.inHand&&!p.folded&&!p.allIn){
+      if(canAct().length===1&&p.bet>=G.currentBet)p.needAct=false;
+      else{G.turn=i;$('wait').textContent=p.isBot?p.name+' is thinking…':'';
+        const a=p.isBot?await botAction(p):await humanAction();applyAction(p,a);G.turn=null;await sleep(350)}}
+    i=(i+1)%4}
+  await Promise.all(players.filter(p=>p.bet>0).map(p=>moveObj(p.betPile,potPile.position.clone(),0.35,0.04)));
+  players.forEach(p=>{p.bet=0;p.betPile.position.copy(toward(p.seat,0.6))});G.currentBet=0;G.minRaise=G.BB;refreshPiles()}
+async function playHand(){
+  clearTable();G.board=[];G.handNo++;
+  players.forEach(p=>{p.inHand=p.chips>0;p.folded=!p.inHand;p.allIn=false;p.bet=0;p.total=0;p.hand=[];p.cardMeshes=[]});
+  if(G.handNo%8===0){G.SB*=2;G.BB*=2;toast('Blinds up<small>'+G.SB+' / '+G.BB+'</small>')}
+  G.minRaise=G.BB;G.dealer=nextSeat(G.dealer,p=>p.inHand);
+  const alive=players.filter(p=>p.inHand).length;
+  const sb=alive===2?G.dealer:nextSeat(G.dealer,p=>p.inHand),bb=nextSeat(sb,p=>p.inHand);
+  dealerBtn.position.copy(toward(G.dealer,0.25)).add(sideV(G.dealer,-0.17));
+  G.phase='Pre-flop';$('phase').textContent=G.phase;
+  const deck=newDeck();
+  put(players[sb],G.SB);say(players[sb],'Small blind');put(players[bb],G.BB);say(players[bb],'Big blind');G.currentBet=G.BB;
+  for(let r=0;r<2;r++)for(let k=0;k<4;k++){const p=players[(sb+k)%4];if(p.inHand){p.hand.push(deck.pop());await dealTo(p,r)}}
+  showMyHand();
+  await bettingRound(nextSeat(bb,p=>p.inHand&&!p.folded));
+  for(const [name,n] of [['Flop',3],['Turn',1],['River',1]]){if(inPlay().length<2)break;
+    G.phase=name;$('phase').textContent=name;deck.pop();
+    for(let k=0;k<n;k++){const c=deck.pop();G.board.push(c);await boardCard(c,G.board.length-1)}
+    showMyHand();await sleep(300);
+    if(canAct().length>=2)await bettingRound(nextSeat(G.dealer,p=>p.inHand&&!p.folded&&!p.allIn));else await sleep(700)}
+  await showdown()}
+async function showdown(){
+  G.turn=null;const cont=inPlay();const total=potTotal();
+  if(cont.length===1){const w=cont[0];w.chips+=total;announce([w],null,total);players.forEach(p=>p.total=0);refreshPiles();await sleep(1800);return}
+  G.phase='Showdown';$('phase').textContent='Showdown';
+  for(const p of cont)if(p.isBot){for(let k=0;k<2;k++){const m=p.cardMeshes[k];m.rotation.y=(k-0.5)*0.18;await flipCard(m,p.hand[k])}say(p,handName(eval7(p.hand.concat(G.board))))}
+  const sc=new Map(cont.map(p=>[p,eval7(p.hand.concat(G.board))]));
+  const levels=[...new Set(cont.map(p=>p.total))].sort((a,b)=>a-b);
+  let prev=0,dist=0;const won=new Map();
+  for(const L of levels){let amt=0;players.forEach(p=>amt+=Math.max(0,Math.min(p.total,L)-Math.min(p.total,prev)));
+    const el=cont.filter(p=>p.total>=L);const best=Math.max(...el.map(p=>sc.get(p)));const ws=el.filter(p=>sc.get(p)===best);
+    const share=Math.floor(amt/ws.length);ws.forEach((w,i)=>{const g=share+(i===0?amt-share*ws.length:0);w.chips+=g;won.set(w,(won.get(w)||0)+g)});dist+=amt;prev=L}
+  if(total>dist){const top=cont.filter(p=>p.total===levels[levels.length-1]);const best=Math.max(...top.map(p=>sc.get(p)));const w=top.find(p=>sc.get(p)===best);w.chips+=total-dist;won.set(w,(won.get(w)||0)+total-dist)}
+  players.forEach(p=>p.total=0);refreshPiles();
+  const winners=[...won.keys()];announce(winners,sc.get(winners[0]),total);await sleep(3400)}
+function announce(ws,score,total){
+  const names=ws.map(w=>w.isBot?w.name:'You').join(' & ');
+  ws.forEach(w=>{if(w.isBot){w.char.anim=null;playAnim(w,'win')}});
+  toast(`${names} ${ws.length===1&&!ws[0].isBot?'win':'wins'} ${total}<small>${score!=null?handName(score):'Everyone else folded'}</small>`,2800)}
+async function gameLoop(){
+  while(true){await playHand();
+    if(players[0].chips<=0){endGame(false);return}
+    if(players.filter(p=>p.chips>0).length===1){endGame(true);return}
+    await sleep(600)}}
+function endGame(won){$('shT').textContent=won?'You cleaned them out':'Busted';
+  $('shB').innerHTML=won?'<p>The Professor, the Cowboy and the Shark are all out of chips. Drinks are on them.</p>':'<p>You\'re out of chips. The table is waiting for a rematch.</p>';
+  $('shGo').style.display='none';$('shAlt').style.display='block';$('sheet').classList.add('show')}
+$('shAlt').onclick=()=>{players.forEach(p=>{p.chips=1000;const l=p.glass.userData.liq;l.scale.y=1;l.position.y=0.031});G.SB=10;G.BB=20;G.handNo=0;$('sheet').classList.remove('show');$('shGo').style.display='block';$('shAlt').style.display='none';refreshPiles();gameLoop()};
+let started=false;
+$('shGo').onclick=()=>{$('sheet').classList.remove('show');if(!started&&ready){started=true;gameLoop()}};
+$('help').onclick=()=>{$('shT').textContent='How to play';$('shGo').textContent=started?'Back to the table':'Deal me in';$('sheet').classList.add('show')};
+
+try{
+  await loadPlayers();
+  refreshPiles();showMyHand();
+  scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.envMapIntensity!=null&&!m.transmission)m.envMapIntensity=0.35})});
+  ready=true;prog('Ready');
+  $('load').style.opacity=0;setTimeout(()=>$('load').remove(),700);
+  $('sheet').classList.add('show');
+}catch(e){$('ltxt').textContent='Could not load the table. Please reload.';console.error(e)}
+window.__poker={G,players,playAnim,orbit,renderer,scene,camera};
+</script>
+</body>
+</html>
